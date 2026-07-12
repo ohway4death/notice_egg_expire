@@ -1,25 +1,84 @@
 import * as cdk from 'aws-cdk-lib';
+import * as lambdaNodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
+import * as apigwv2Integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
+import * as path from 'path';
 
 /**
  * 卵の賞味期限通知アプリのメインスタック
- * Lambda、DynamoDB、API Gateway、EventBridgeをまとめて定義する
  */
 export class NoticeEggExpireStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    // TODO: 以下を順次追加していく
-    // - DynamoDB テーブル
-    // - Lambda 関数（webhook, notification）
-    // - API Gateway または Lambda Function URL
-    // - EventBridge スケジュール
-    // - SSM Parameter Store 参照
+    // ---- CloudWatch Logs ----
+    const webhookLogGroup = new logs.LogGroup(this, 'WebhookLambdaLogGroup', {
+      logGroupName: '/aws/lambda/notice-egg-expire-webhook',
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
 
-    // スタックが空だとcdk synthが失敗するため、仮のCfnOutputを置く
-    new cdk.CfnOutput(this, 'StackName', {
-      value: this.stackName,
-      description: 'Stack name',
+    // ---- Lambda: Webhook ハンドラー ----
+    // NodejsFunction を使うことで esbuild が TypeScript を自動でバンドル・トランスパイルする
+    const webhookLambda = new lambdaNodejs.NodejsFunction(this, 'WebhookLambda', {
+      functionName: 'notice-egg-expire-webhook',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      entry: path.join(__dirname, '../../src/handlers/webhook-handler.ts'),
+      handler: 'handler',
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      environment: {
+        NODE_ENV: 'production',
+        AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+      },
+      logGroup: webhookLogGroup,
+      bundling: {
+        // 本番用に minify・sourcemap を有効化
+        minify: false,
+        sourceMap: true,
+        // AWS SDK v3 は Lambda 実行環境に含まれないためバンドルに含める
+        externalModules: [],
+      },
+    });
+
+    // ---- IAM: SSM Parameter Store の読み取り権限 ----
+    webhookLambda.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          `arn:aws:ssm:${this.region}:${this.account}:parameter/notice-egg-expire/*`,
+        ],
+      }),
+    );
+
+    // ---- API Gateway HTTP API ----
+    const httpApi = new apigwv2.HttpApi(this, 'WebhookHttpApi', {
+      apiName: 'notice-egg-expire-api',
+      description: '卵の賞味期限通知アプリ - LINE Webhook エンドポイント',
+    });
+
+    httpApi.addRoutes({
+      path: '/webhook',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new apigwv2Integrations.HttpLambdaIntegration(
+        'WebhookIntegration',
+        webhookLambda,
+      ),
+    });
+
+    // ---- Outputs ----
+    new cdk.CfnOutput(this, 'WebhookUrl', {
+      value: `${httpApi.apiEndpoint}/webhook`,
+      description: 'LINE Webhook URL（LINE Developers に登録するURL）',
+    });
+
+    new cdk.CfnOutput(this, 'WebhookLambdaArn', {
+      value: webhookLambda.functionArn,
+      description: 'Webhook Lambda ARN',
     });
   }
 }
