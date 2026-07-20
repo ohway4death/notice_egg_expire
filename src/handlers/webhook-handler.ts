@@ -2,28 +2,38 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda
 import { getConfig } from '../config';
 import { validateSignature, parseWebhookBody, isTextMessageEvent } from '../adapters/line/webhook-parser';
 import { LineReplyClient } from '../adapters/line/reply-client';
+import {
+  buildDateSelectMessage,
+  buildRegistrationCompleteMessage,
+  buildInvalidDateMessage,
+  buildHelpMessage,
+} from '../adapters/line/message-builder';
+import { registerEgg } from '../application/register-egg';
+import { DynamoDbEggRepository } from '../infrastructure/dynamodb-egg-repository';
+import { parseDateInput } from '../shared/date-utils';
 import { logger } from '../shared/logger';
+
+// コールドスタート時に一度だけ初期化する
+const repository = new DynamoDbEggRepository();
 
 /**
  * LINE Webhook を受信する Lambda ハンドラー
  *
- * 処理フロー:
- * 1. 署名検証（不正リクエストを 403 で拒否）
- * 2. Webhook イベントをパース
- * 3. テキストメッセージイベントをおうむ返し
+ * 対応するメッセージパターン:
+ * - 「卵登録」 → 購入日選択のクイックリプライを返す
+ * - 「今日」「昨日」「YYYY-MM-DD」「MM/DD」 → 卵を登録して完了メッセージを返す
+ * - その他 → ヘルプメッセージを返す
  */
 export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
   const requestId = event.requestContext.requestId;
   logger.info('Webhook received', { requestId });
 
-  // リクエストボディの取得
   const rawBody = event.body ?? '';
   if (!rawBody) {
     logger.warn('Empty request body', { requestId });
     return { statusCode: 400, body: 'Bad Request' };
   }
 
-  // 設定値を SSM から取得
   const config = await getConfig();
 
   // 署名検証
@@ -33,32 +43,58 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
     return { statusCode: 403, body: 'Forbidden' };
   }
 
-  // Webhook イベントのパース
   const { events } = parseWebhookBody(rawBody);
   logger.info('Parsed webhook events', { requestId, eventCount: events.length });
 
   const replyClient = new LineReplyClient(config.lineChannelAccessToken);
 
-  // 各イベントを処理（LINE の仕様上、複数イベントが同時に届く場合がある）
   for (const lineEvent of events) {
     if (!isTextMessageEvent(lineEvent)) {
-      // テキスト以外のイベント（スタンプ、画像など）は現時点では無視
       logger.info('Skipping non-text event', { requestId, eventType: lineEvent.type });
       continue;
     }
 
-    const receivedText = lineEvent.message.text;
+    const text = lineEvent.message.text.trim();
+    const userId = lineEvent.source.userId ?? '';
     const replyToken = lineEvent.replyToken;
 
     logger.info('Processing text message', {
       requestId,
-      messageLength: receivedText.length,
+      userId: userId.slice(0, 4) + '***',
     });
 
-    // おうむ返し
-    await replyClient.replyText(replyToken, receivedText);
+    // 「卵登録」 → 日付選択クイックリプライを返す
+    if (text === '卵登録') {
+      await replyClient.replyMessage(replyToken, [buildDateSelectMessage()]);
+      continue;
+    }
+
+    // 日付入力パターンか判定（「今日」「昨日」「YYYY-MM-DD」「MM/DD」）
+    // ただし「日付を入力（例: ...）」というクイックリプライのラベル文字列は除外
+    const isDateInput =
+      text === '今日' ||
+      text === '昨日' ||
+      /^\d{4}-\d{2}-\d{2}$/.test(text) ||
+      /^\d{1,2}\/\d{1,2}$/.test(text);
+
+    if (isDateInput) {
+      const result = await registerEgg(
+        { userId, rawDateInput: text },
+        repository,
+      );
+
+      if (result.success) {
+        await replyClient.replyMessage(replyToken, [buildRegistrationCompleteMessage(result)]);
+      } else {
+        await replyClient.replyMessage(replyToken, [buildInvalidDateMessage()]);
+      }
+      continue;
+    }
+
+    // 未知のメッセージ → ヘルプを返す
+    await replyClient.replyMessage(replyToken, [buildHelpMessage()]);
   }
 
-  // LINE Platform には常に 200 を返す（エラーでも 200）
+  // LINE Platform には常に 200 を返す
   return { statusCode: 200, body: 'OK' };
 }

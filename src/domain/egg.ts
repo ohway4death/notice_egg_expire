@@ -43,13 +43,21 @@ export type CreateEggInput = {
 };
 
 /**
+ * YYYY-MM-DD の日付文字列に指定日数を加算して YYYY-MM-DD を返す
+ * UTC のオフセットに依存しないよう、文字列を直接操作する
+ */
+function addDaysToDateStr(dateStr: string, days: number): string {
+  // UTC 正午を基準にすることでサマータイム・タイムゾーンの影響を受けない
+  const date = new Date(`${dateStr}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
  * 購入日から賞味期限を計算する（購入日 + 30日）
  */
 export function calcExpirationDate(purchaseDate: string): string {
-  const date = new Date(`${purchaseDate}T00:00:00+09:00`);
-  date.setDate(date.getDate() + 30);
-  // YYYY-MM-DD 形式で返す
-  return date.toISOString().slice(0, 10);
+  return addDaysToDateStr(purchaseDate, 30);
 }
 
 /**
@@ -59,18 +67,10 @@ export function calcExpirationDate(purchaseDate: string): string {
  * - week3: 購入から21日後
  */
 export function calcNotificationDates(purchaseDate: string): Record<NotificationKey, string> {
-  const base = new Date(`${purchaseDate}T00:00:00+09:00`);
-
-  const addDays = (d: Date, days: number): string => {
-    const result = new Date(d);
-    result.setDate(result.getDate() + days);
-    return result.toISOString().slice(0, 10);
-  };
-
   return {
-    week1: addDays(base, 7),
-    week2: addDays(base, 14),
-    week3: addDays(base, 21),
+    week1: addDaysToDateStr(purchaseDate, 7),
+    week2: addDaysToDateStr(purchaseDate, 14),
+    week3: addDaysToDateStr(purchaseDate, 21),
   };
 }
 
