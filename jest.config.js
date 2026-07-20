@@ -6,10 +6,7 @@ module.exports = {
   testMatch: ['**/*.test.ts'],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', {
-      tsconfig: {
-        // テスト用はinfer型を使うためtestsディレクトリも含める
-        include: ['src/**/*', 'infra/**/*', 'tests/**/*'],
-      },
+      tsconfig: 'tsconfig.json',
     }],
   },
   moduleNameMapper: {

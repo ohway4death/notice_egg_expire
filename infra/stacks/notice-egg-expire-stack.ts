@@ -5,6 +5,7 @@ import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as apigwv2Integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -14,6 +15,18 @@ import * as path from 'path';
 export class NoticeEggExpireStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
+
+    // ---- DynamoDB: 卵データテーブル ----
+    const eggTable = new dynamodb.Table(this, 'EggTable', {
+      tableName: 'notice-egg-expire-eggs',
+      partitionKey: {
+        name: 'userId',
+        type: dynamodb.AttributeType.STRING,
+      },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST, // オンデマンド（低コスト運用）
+      removalPolicy: cdk.RemovalPolicy.RETAIN, // 誤削除防止のためテーブルは残す
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: false }, // 個人開発では不要
+    });
 
     // ---- CloudWatch Logs ----
     const webhookLogGroup = new logs.LogGroup(this, 'WebhookLambdaLogGroup', {
@@ -34,13 +47,12 @@ export class NoticeEggExpireStack extends cdk.Stack {
       environment: {
         NODE_ENV: 'production',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        EGG_TABLE_NAME: eggTable.tableName,
       },
       logGroup: webhookLogGroup,
       bundling: {
-        // 本番用に minify・sourcemap を有効化
         minify: false,
         sourceMap: true,
-        // AWS SDK v3 は Lambda 実行環境に含まれないためバンドルに含める
         externalModules: [],
       },
     });
@@ -54,6 +66,9 @@ export class NoticeEggExpireStack extends cdk.Stack {
         ],
       }),
     );
+
+    // ---- IAM: DynamoDB 読み書き権限 ----
+    eggTable.grantReadWriteData(webhookLambda);
 
     // ---- API Gateway HTTP API ----
     const httpApi = new apigwv2.HttpApi(this, 'WebhookHttpApi', {
@@ -79,6 +94,11 @@ export class NoticeEggExpireStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'WebhookLambdaArn', {
       value: webhookLambda.functionArn,
       description: 'Webhook Lambda ARN',
+    });
+
+    new cdk.CfnOutput(this, 'EggTableName', {
+      value: eggTable.tableName,
+      description: '卵データ DynamoDB テーブル名',
     });
   }
 }
