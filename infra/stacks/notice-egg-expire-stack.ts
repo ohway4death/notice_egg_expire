@@ -6,6 +6,7 @@ import * as apigwv2Integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations'
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -83,6 +84,69 @@ export class NoticeEggExpireStack extends cdk.Stack {
         'WebhookIntegration',
         webhookLambda,
       ),
+    });
+
+    // ---- CloudWatch Logs: 通知 Lambda ----
+    const notificationLogGroup = new logs.LogGroup(this, 'NotificationLambdaLogGroup', {
+      logGroupName: '/aws/lambda/notice-egg-expire-notification',
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // ---- Lambda: 通知ハンドラー ----
+    const notificationLambda = new lambdaNodejs.NodejsFunction(this, 'NotificationLambda', {
+      functionName: 'notice-egg-expire-notification',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      entry: path.join(__dirname, '../../src/handlers/notification-handler.ts'),
+      handler: 'handler',
+      timeout: cdk.Duration.seconds(60),
+      memorySize: 256,
+      environment: {
+        NODE_ENV: 'production',
+        AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
+        EGG_TABLE_NAME: eggTable.tableName,
+      },
+      logGroup: notificationLogGroup,
+      bundling: {
+        minify: false,
+        sourceMap: true,
+        externalModules: [],
+      },
+    });
+
+    // ---- IAM: 通知 Lambda に SSM 読み取り権限 ----
+    notificationLambda.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          `arn:aws:ssm:${this.region}:${this.account}:parameter/notice-egg-expire/*`,
+        ],
+      }),
+    );
+
+    // ---- IAM: 通知 Lambda に DynamoDB 読み書き権限 ----
+    eggTable.grantReadWriteData(notificationLambda);
+
+    // ---- IAM: EventBridge Scheduler が通知 Lambda を invoke するロール ----
+    const schedulerRole = new iam.Role(this, 'NotificationSchedulerRole', {
+      assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
+    });
+    notificationLambda.grantInvoke(schedulerRole);
+
+    // ---- EventBridge Scheduler: 毎朝 JST 9:00（UTC 0:00）に実行 ----
+    new scheduler.CfnSchedule(this, 'NotificationSchedule', {
+      name: 'notice-egg-expire-daily-notification',
+      description: '毎朝 JST 9:00 に卵の期限通知 Lambda を実行する',
+      scheduleExpression: 'cron(0 0 * * ? *)', // UTC 0:00 = JST 9:00
+      scheduleExpressionTimezone: 'UTC',
+      flexibleTimeWindow: {
+        mode: 'OFF', // 指定時刻ちょうどに実行
+      },
+      target: {
+        arn: notificationLambda.functionArn,
+        roleArn: schedulerRole.roleArn,
+      },
+      state: 'ENABLED',
     });
 
     // ---- Outputs ----
