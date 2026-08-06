@@ -33,7 +33,7 @@ export async function registerEgg(
   repository: EggRepository,
   now: Date = new Date(),
 ): Promise<RegisterEggResult> {
-  const purchaseDate = parseDateInput(input.rawDateInput);
+  const purchaseDate = parseDateInput(input.rawDateInput, now);
 
   if (!purchaseDate) {
     logger.info('Invalid date input', {

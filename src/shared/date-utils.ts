@@ -40,13 +40,19 @@ export function yesterdayJst(): string {
  * - "MM/DD" → 現在の年を補完
  *
  * パースできない場合は null を返す
+ *
+ * @param input パース対象の文字列
+ * @param now 現在時刻（省略時は実際の現在時刻。テストでは固定値を渡す）
  */
-export function parseDateInput(input: string): string | null {
+export function parseDateInput(input: string, now: Date = new Date()): string | null {
   const trimmed = input.trim();
 
   // キーワード
-  if (trimmed === '今日') return todayJst();
-  if (trimmed === '昨日') return yesterdayJst();
+  if (trimmed === '今日') return toJstDateString(now);
+  if (trimmed === '昨日') {
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    return toJstDateString(yesterday);
+  }
 
   // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -57,7 +63,7 @@ export function parseDateInput(input: string): string | null {
   // MM/DD（現在の JST 年を補完）
   const mmddMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})$/);
   if (mmddMatch) {
-    const currentYear = new Date(Date.now() + JST_OFFSET_MS).getUTCFullYear();
+    const currentYear = new Date(now.getTime() + JST_OFFSET_MS).getUTCFullYear();
     const month = mmddMatch[1].padStart(2, '0');
     const day = mmddMatch[2].padStart(2, '0');
     const candidate = `${currentYear}-${month}-${day}`;

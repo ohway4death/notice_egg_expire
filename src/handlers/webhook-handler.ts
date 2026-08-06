@@ -7,14 +7,19 @@ import {
   buildRegistrationCompleteMessage,
   buildInvalidDateMessage,
   buildHelpMessage,
+  buildEggStatusMessage,
+  buildNoEggMessage,
 } from '../adapters/line/message-builder';
 import { registerEgg } from '../application/register-egg';
+import { getEggStatus } from '../application/get-egg-status';
 import { DynamoDbEggRepository } from '../infrastructure/dynamodb-egg-repository';
-import { parseDateInput } from '../shared/date-utils';
 import { logger } from '../shared/logger';
 
 // コールドスタート時に一度だけ初期化する
 const repository = new DynamoDbEggRepository();
+
+/** 確認キーワード一覧 */
+const STATUS_KEYWORDS = ['確認', '一覧', '状態'];
 
 /**
  * LINE Webhook を受信する Lambda ハンドラー
@@ -22,6 +27,7 @@ const repository = new DynamoDbEggRepository();
  * 対応するメッセージパターン:
  * - 「卵登録」 → 購入日選択のクイックリプライを返す
  * - 「今日」「昨日」「YYYY-MM-DD」「MM/DD」 → 卵を登録して完了メッセージを返す
+ * - 「確認」「一覧」「状態」 → 現在の卵の状態を返す
  * - その他 → ヘルプメッセージを返す
  */
 export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
@@ -69,8 +75,18 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
       continue;
     }
 
+    // 「確認」「一覧」「状態」 → 卵の状態を返す
+    if (STATUS_KEYWORDS.includes(text)) {
+      const status = await getEggStatus(userId, repository);
+      if (status.found) {
+        await replyClient.replyMessage(replyToken, [buildEggStatusMessage(status)]);
+      } else {
+        await replyClient.replyMessage(replyToken, [buildNoEggMessage()]);
+      }
+      continue;
+    }
+
     // 日付入力パターンか判定（「今日」「昨日」「YYYY-MM-DD」「MM/DD」）
-    // ただし「日付を入力（例: ...）」というクイックリプライのラベル文字列は除外
     const isDateInput =
       text === '今日' ||
       text === '昨日' ||

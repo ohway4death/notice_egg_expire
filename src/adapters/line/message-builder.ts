@@ -1,5 +1,6 @@
 import type { Message, QuickReply } from '@line/bot-sdk';
 import type { RegisterEggResult } from '../../application/register-egg';
+import type { EggStatusResult } from '../../application/get-egg-status';
 
 /**
  * LINE メッセージ生成モジュール
@@ -109,4 +110,55 @@ export function buildHelpMessage(): Message {
 function formatDate(dateStr: string): string {
   const [year, month, day] = dateStr.split('-').map(Number);
   return `${year}年${month}月${day}日`;
+}
+
+/**
+ * 卵が未登録の場合のメッセージを生成する
+ */
+export function buildNoEggMessage(): Message {
+  return {
+    type: 'text',
+    text: [
+      'まだ卵が登録されていません。',
+      '',
+      '「卵登録」と送って購入日を登録してください。',
+    ].join('\n'),
+  };
+}
+
+/**
+ * 卵の状態表示メッセージを生成する
+ */
+export function buildEggStatusMessage(status: EggStatusResult & { found: true }): Message {
+  const { purchaseDate, expirationDate, remainingDays, notificationDates } = status;
+
+  const remainingText = buildRemainingDaysText(remainingDays);
+
+  const text = [
+    '🥚 現在の卵の状態',
+    '',
+    `📅 購入日: ${formatDate(purchaseDate)}`,
+    `⏰ 賞味期限: ${formatDate(expirationDate)}`,
+    `⏳ 残り日数: ${remainingText}`,
+    '',
+    '📬 通知予定日:',
+    `  1週間後: ${formatDate(notificationDates.week1)}`,
+    `  2週間後: ${formatDate(notificationDates.week2)}`,
+    `  3週間後: ${formatDate(notificationDates.week3)}`,
+  ].join('\n');
+
+  return { type: 'text', text };
+}
+
+/**
+ * 残り日数のテキスト表現を生成する
+ */
+function buildRemainingDaysText(remainingDays: number): string {
+  if (remainingDays < 0) {
+    return `期限切れ（${Math.abs(remainingDays)}日前に切れました）`;
+  }
+  if (remainingDays === 0) {
+    return '残り0日（今日が期限です）';
+  }
+  return `残り${remainingDays}日`;
 }
