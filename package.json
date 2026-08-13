@@ -24,6 +24,7 @@
     "@line/bot-sdk": "9.8.0"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.162",
     "@types/jest": "29.5.14",
     "@types/node": "20.19.1",
     "@typescript-eslint/eslint-plugin": "8.35.1",

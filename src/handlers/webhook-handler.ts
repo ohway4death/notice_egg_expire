@@ -64,6 +64,15 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
     const userId = lineEvent.source.userId ?? '';
     const replyToken = lineEvent.replyToken;
 
+    // ホワイトリストチェック: 未許可ユーザーはスキップ
+    if (!userId || !config.allowedUserIds.includes(userId)) {
+      logger.warn('Unauthorized user, skipping', {
+        requestId,
+        userId: userId ? userId.slice(0, 4) + '***' : '(empty)',
+      });
+      continue;
+    }
+
     logger.info('Processing text message', {
       requestId,
       userId: userId.slice(0, 4) + '***',
