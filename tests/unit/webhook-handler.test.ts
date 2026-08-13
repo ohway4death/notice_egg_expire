@@ -26,6 +26,7 @@ jest.mock('../../src/adapters/line/message-builder', () => ({
   buildHelpMessage: jest.fn().mockReturnValue({ type: 'text', text: 'help' }),
   buildEggStatusMessage: jest.fn().mockReturnValue({ type: 'text', text: 'status' }),
   buildNoEggMessage: jest.fn().mockReturnValue({ type: 'text', text: 'no-egg' }),
+  buildUnauthorizedMessage: jest.fn().mockReturnValue({ type: 'text', text: 'unauthorized' }),
 }));
 
 jest.mock('../../src/application/register-egg', () => ({
@@ -121,7 +122,7 @@ describe('webhook-handler ホワイトリストチェック', () => {
   });
 
   describe('未許可ユーザーのメッセージ', () => {
-    it('ホワイトリストに含まれない userId のメッセージはスキップされ replyMessage が呼ばれない', async () => {
+    it('ホワイトリストに含まれない userId のメッセージには案内メッセージが返信される', async () => {
       const lineEvent = createLineTextEvent(BLOCKED_USER_ID, '確認');
       mockParseWebhookBody.mockReturnValue({ events: [lineEvent] });
       mockIsTextMessageEvent.mockReturnValue(true);
@@ -131,12 +132,12 @@ describe('webhook-handler ホワイトリストチェック', () => {
       // LINE Platform には 200 を返す
       expect(result).toMatchObject({ statusCode: 200 });
 
-      // replyMessage は呼ばれていない
+      // replyMessage が呼ばれている（エラーメッセージを返信）
       const mockReplyInstance = (LineReplyClient as jest.Mock).mock.results[0].value;
-      expect(mockReplyInstance.replyMessage).not.toHaveBeenCalled();
+      expect(mockReplyInstance.replyMessage).toHaveBeenCalledTimes(1);
     });
 
-    it('userId が空文字のイベントはスキップされる', async () => {
+    it('userId が空文字のイベントには案内メッセージが返信される', async () => {
       const lineEvent = createLineTextEvent('', '確認');
       mockParseWebhookBody.mockReturnValue({ events: [lineEvent] });
       mockIsTextMessageEvent.mockReturnValue(true);
@@ -146,10 +147,10 @@ describe('webhook-handler ホワイトリストチェック', () => {
       expect(result).toMatchObject({ statusCode: 200 });
 
       const mockReplyInstance = (LineReplyClient as jest.Mock).mock.results[0].value;
-      expect(mockReplyInstance.replyMessage).not.toHaveBeenCalled();
+      expect(mockReplyInstance.replyMessage).toHaveBeenCalledTimes(1);
     });
 
-    it('allowedUserIds が空配列の場合は全ユーザーがスキップされる', async () => {
+    it('allowedUserIds が空配列の場合は全ユーザーに案内メッセージが返信される', async () => {
       mockGetConfig.mockResolvedValue({
         lineChannelSecret: 'test-secret',
         lineChannelAccessToken: 'test-token',
@@ -165,12 +166,12 @@ describe('webhook-handler ホワイトリストチェック', () => {
       expect(result).toMatchObject({ statusCode: 200 });
 
       const mockReplyInstance = (LineReplyClient as jest.Mock).mock.results[0].value;
-      expect(mockReplyInstance.replyMessage).not.toHaveBeenCalled();
+      expect(mockReplyInstance.replyMessage).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('複数イベントの混在', () => {
-    it('許可ユーザーと未許可ユーザーが混在する場合、許可ユーザーの分だけ処理される', async () => {
+    it('許可ユーザーと未許可ユーザーが混在する場合、両方に返信が返る', async () => {
       const allowedEvent = createLineTextEvent(ALLOWED_USER_ID, '確認');
       const blockedEvent = createLineTextEvent(BLOCKED_USER_ID, '確認');
       mockParseWebhookBody.mockReturnValue({ events: [allowedEvent, blockedEvent] });
@@ -180,9 +181,9 @@ describe('webhook-handler ホワイトリストチェック', () => {
 
       expect(result).toMatchObject({ statusCode: 200 });
 
-      // 許可ユーザーの1件だけ replyMessage が呼ばれる
+      // 許可ユーザー + 未許可ユーザーの2件 replyMessage が呼ばれる
       const mockReplyInstance = (LineReplyClient as jest.Mock).mock.results[0].value;
-      expect(mockReplyInstance.replyMessage).toHaveBeenCalledTimes(1);
+      expect(mockReplyInstance.replyMessage).toHaveBeenCalledTimes(2);
     });
   });
 });

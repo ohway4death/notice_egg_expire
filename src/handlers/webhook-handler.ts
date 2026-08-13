@@ -9,6 +9,7 @@ import {
   buildHelpMessage,
   buildEggStatusMessage,
   buildNoEggMessage,
+  buildUnauthorizedMessage,
 } from '../adapters/line/message-builder';
 import { registerEgg } from '../application/register-egg';
 import { getEggStatus } from '../application/get-egg-status';
@@ -64,12 +65,13 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
     const userId = lineEvent.source.userId ?? '';
     const replyToken = lineEvent.replyToken;
 
-    // ホワイトリストチェック: 未許可ユーザーはスキップ
+    // ホワイトリストチェック: 未許可ユーザーには案内メッセージを返す
     if (!userId || !config.allowedUserIds.includes(userId)) {
-      logger.warn('Unauthorized user, skipping', {
+      logger.warn('Unauthorized user, sending error message', {
         requestId,
         userId: userId ? userId.slice(0, 4) + '***' : '(empty)',
       });
+      await replyClient.replyMessage(replyToken, [buildUnauthorizedMessage()]);
       continue;
     }
 

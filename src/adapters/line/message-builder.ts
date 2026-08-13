@@ -153,6 +153,16 @@ export function buildEggStatusMessage(status: EggStatusResult & { found: true })
 /**
  * 残り日数のテキスト表現を生成する
  */
+
+/**
+ * 未許可ユーザーへのメッセージを生成する
+ */
+export function buildUnauthorizedMessage(): Message {
+  return {
+    type: 'text',
+    text: '申し訳ございません。\nこのアカウントは利用が許可されていません。\n\nご利用を希望される場合は、管理者にお問い合わせください。',
+  };
+}
 function buildRemainingDaysText(remainingDays: number): string {
   if (remainingDays < 0) {
     return `期限切れ（${Math.abs(remainingDays)}日前に切れました）`;
